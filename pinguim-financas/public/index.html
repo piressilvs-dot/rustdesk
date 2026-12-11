@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pinguim Finanças</title>
-<link rel="artifact-thumbnail" href="thumb.png">
-<meta name="claude:search" content="Pinguim Finanças é um app de controle de gastos e planilha financeira pessoal. Cada pessoa lança receitas e despesas, define orçamentos por categoria, acompanha metas de economia e contas fixas do mês. Visual gelo com um pinguim preto de barriga branca e três barras laranja, barra de navegação no rodapé do celular, painel com números do mês e gráfico de seis meses. Parecido com Mobills, Organizze e YNAB.">
 <meta name="description" content="Controle de gastos, orçamento por categoria, metas e contas fixas, com dados privados por usuário.">
 <meta property="og:title" content="Pinguim Finanças">
+<meta property="og:image" content="/thumb.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#111418">
 <meta property="og:description" content="Controle de gastos, orçamento, metas e contas fixas, com dados privados por usuário.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='56' fill='%23d7ecf6'/%3E%3Cg transform='translate%2820 18%29 scale%28.84%29'%3E%3Cpath fill='%23fff' d='M128 96c-32 0-50 24-50 54v22c0 28 20 46 50 46s50-18 50-46v-22c0-30-18-54-50-54z'/%3E%3Cpath fill='%23111418' fill-rule='evenodd' d='M128 10c50 0 80 40 80 92v70c0 46-34 76-80 76s-80-30-80-76v-70c0-52 30-92 80-92zM128 96c-32 0-50 24-50 54v22c0 28 20 46 50 46s50-18 50-46v-22c0-30-18-54-50-54zM114 58a14 14 0 1 0 28 0a14 14 0 1 0-28 0z'/%3E%3Cg fill='%23ff6b1a'%3E%3Crect x='86' y='164' width='24' height='34' rx='4'/%3E%3Crect x='116' y='144' width='24' height='54' rx='4'/%3E%3Crect x='146' y='124' width='24' height='74' rx='4'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,6 +34,7 @@ a{color:var(--sea)}
 .brand{display:flex;align-items:center;gap:10px;font-stretch:112%;font-weight:800;font-size:20px;margin-right:auto}
 .brand svg{width:36px;height:36px}
 .month{display:flex;align-items:center;gap:6px}
+.month[hidden]{display:none}
 .month b{min-width:9em;text-align:center;white-space:nowrap}
 .tabs{display:flex;gap:4px;overflow-x:auto;padding:0 max(4vw,16px);background:var(--ice);border-bottom:1px solid var(--line)}
 .tabs a{flex:none;padding:12px 14px;color:var(--ink);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
@@ -113,7 +117,7 @@ const CATS=[['Moradia','#0b6e99'],['Mercado','#2a9d5c'],['Transporte','#7b61c9']
 const INCATS=['Salário','Freelance','Investimentos','Outros'];
 const ICONS={painel:'<path d="M3 12l9-8 9 8M5 10v10h14V10"/>',planilha:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/>',orcamentos:'<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 6"/>',metas:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',contas:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'};
 const SHORT={orcamentos:'Orçamento',contas:'Contas'};
-const VIEWS={painel:'Painel',planilha:'Planilha',orcamentos:'Orçamentos',metas:'Metas',contas:'Contas fixas',privacidade:'Privacidade e termos'};
+const VIEWS={painel:'Painel',planilha:'Planilha',orcamentos:'Orçamentos',metas:'Metas',contas:'Contas fixas',conta:'Minha conta',privacidade:'Privacidade e termos'};
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl=n=>(Number(n)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -123,8 +127,15 @@ const mLabel=m=>{const[y,mm]=m.split('-').map(Number);return new Date(y,mm-1,1).
 const shiftM=(m,k)=>{const[y,mm]=m.split('-').map(Number);const d=new Date(y,mm-1+k,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
 const catColor=c=>(CATS.find(x=>x[0]===c)||['','#78909c'])[1];
 const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)};
-const S={db:null,uid:null,owner:false,items:[],month:today().slice(0,7),q:'',ft:'all',loaded:false,reqs:[],mems:[]};
-let col=null,busy=false;
+const S={user:null,items:[],month:today().slice(0,7),q:'',ft:'all',loaded:false,users:[]};
+let busy=false,started=false;
+async function api(method,url,body){
+  const r=await fetch(url,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401&&S.user&&url!=='/api/auth'){S.user=null;started=false;showLogin('Sua sessão terminou. Entre de novo.')}
+  if(!r.ok)throw j.error||'Não foi possível concluir. Tente de novo.';
+  return j;
+}
 
 // validação na fronteira de confiança: tudo que vai ao banco passa por aqui
 function clean(k,f){
@@ -137,13 +148,18 @@ function clean(k,f){
   if(k==='bill'){const desc=txt(f.desc,60);if(!desc)throw'Descreva a conta.';const day=Math.trunc(Number(f.day));if(!(day>=1&&day<=31))throw'Dia entre 1 e 31.';if(!CATS.some(c=>c[0]===f.cat))throw'Escolha uma categoria.';return{k,desc,v:val(f.v),day,cat:f.cat,paid:Array.isArray(f.paid)?f.paid.slice(-24):[]}}
   throw'Tipo inválido.';
 }
-async function save(id,k,f){
+async function saveMany(list){
   if(busy)return false;busy=true;
-  try{const body=clean(k,f);await(id?col.doc(id):col.doc()).set(body);return true}
-  catch(e){toast(typeof e==='string'?e:(e?.code==='quota_exceeded'?'Limite de armazenamento atingido: apague lançamentos antigos.':'Não foi possível salvar. Tente de novo.'));return false}
+  try{
+    const items=list.map(([id,k,f])=>({...clean(k,f),...(id?{id}:{})}));
+    const r=await api('POST','/api/data',{items});
+    for(const it of r.items){const i=S.items.findIndex(x=>x.id===it.id);if(i>=0)S.items[i]=it;else S.items.push(it)}
+    route();return true;
+  }catch(e){toast(typeof e==='string'?e:'Não foi possível salvar. Tente de novo.');return false}
   finally{busy=false}
 }
-async function del(id){try{await col.doc(id).delete();toast('Excluído.')}catch{toast('Não foi possível excluir.')}}
+const save=(id,k,f)=>saveMany([[id,k,f]]);
+async function del(id){try{await api('DELETE','/api/data?id='+encodeURIComponent(id));S.items=S.items.filter(x=>x.id!==id);route();toast('Excluído.')}catch(e){toast(typeof e==='string'?e:'Não foi possível excluir.')}}
 
 const of=k=>S.items.filter(x=>x.k===k);
 const txMonth=m=>of('tx').filter(x=>x.d.startsWith(m));
@@ -216,28 +232,31 @@ ${bs.length?`<div class="scroll"><table class="stack"><thead><tr><th>Dia</th><th
 }
 function vPriv(){
   return `<section class="card" style="max-width:760px"><h1 style="margin-bottom:16px">Privacidade e termos de uso</h1>
-<h3>Quem vê os seus dados</h3><p>Seus lançamentos, orçamentos, metas e contas ficam numa área privada do banco vinculada à sua conta. Nenhum outro usuário consegue lê-los, e o administrador (conta master) também não: ele só vê seu nome e se seu acesso está ativo.</p>
-<h3>O que é coletado</h3><p>Só o que você digita e o identificador da sua conta. Não há anúncios, rastreadores, analytics nem cookies próprios do app; por isso não há banner de cookies.</p>
-<h3>Segurança</h3><p>A conexão é sempre HTTPS. O app não guarda senhas nem chaves secretas no navegador; o login é o da sua conta Claude. Todos os dados digitados são validados antes de serem gravados.</p>
-<h3>Seus direitos (LGPD)</h3><p>Você pode exportar seus lançamentos (Planilha → Copiar como CSV) e excluir qualquer registro quando quiser. Para encerrar sua conta, exclua seus registros e peça ao administrador para remover seu acesso.</p>
+<h3>Quem vê os seus dados</h3><p>Seus lançamentos, orçamentos, metas e contas ficam num banco de dados privado (Postgres, no Brasil), num registro que o servidor só abre para a sua sessão. Nenhum outro usuário consegue lê-los, e o administrador (conta master) também não: ele só vê seu nome e se seu acesso está ativo.</p>
+<h3>O que é coletado</h3><p>Só o que você digita, seu nome e seu login. Não há anúncios, rastreadores nem analytics. O único cookie é o da sessão de login, essencial para o app funcionar, por isso não há banner de cookies.</p>
+<h3>Segurança</h3><p>A conexão é sempre HTTPS. O app não guarda senhas nem chaves secretas no navegador; cada pessoa entra com o próprio login e senha, e a senha é guardada só como código embaralhado (hash), nunca em texto. Todos os dados digitados são validados antes de serem gravados.</p>
+<h3>Seus direitos (LGPD)</h3><p>Você pode exportar seus lançamentos (Planilha → Copiar como CSV) e excluir qualquer registro quando quiser. Para encerrar sua conta, peça ao administrador: ao remover a conta, todos os seus dados são apagados.</p>
 <h3>Termos</h3><p>O Pinguim Finanças é uma ferramenta de organização pessoal e não oferece aconselhamento financeiro. Os valores são os que você informa; confira-os antes de tomar decisões. O acesso pode ser suspenso pelo administrador em caso de uso indevido.</p></section>`;
 }
 function vAdmin(){
-  const mem=Object.fromEntries(S.mems.map(m=>[m.id,m]));
-  const pend=S.reqs.filter(r=>!mem[r.id]);
-  return `<section class="card"><h1 style="margin-bottom:6px">Conta master</h1><p class="mut">Aprove quem pode usar o app, bloqueie ou remova acessos. Você não vê os dados financeiros de ninguém.</p>
-<div class="note small">Para convidar alguém: no menu Compartilhar desta página, adicione a pessoa como <b>Colaborador</b>. Ela abre o link, pede acesso, e o pedido aparece aqui.</div>
-<h2 style="margin-top:20px">Pedidos pendentes</h2>${pend.length?`<div class="rows">${pend.map(r=>`<div class="row"><span>${esc(r.name)}</span><span class="small mut">${esc(new Date(r.at||0).toLocaleDateString('pt-BR'))}</span><span><button class="pri" data-ok="${esc(r.id)}">Aprovar</button> <button class="del" data-rej="${esc(r.id)}">Recusar</button></span></div>`).join('')}</div>`:'<p class="empty">Nenhum pedido pendente.</p>'}
-<h2 style="margin-top:20px">Usuários</h2>${S.mems.length?`<div class="scroll"><table class="stack"><thead><tr><th>Nome</th><th>Situação</th><th></th></tr></thead><tbody>${S.mems.map(m=>`<tr><td data-l="Nome">${esc(m.name)}</td><td data-l="Situação"><span class="chip">${m.status==='ativo'?'Ativo':'Bloqueado'}</span></td><td data-l=""><button data-tog="${esc(m.id)}">${m.status==='ativo'?'Bloquear':'Reativar'}</button> <button class="del" data-rm="${esc(m.id)}">Remover</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nenhum usuário aprovado ainda.</p>'}</section>`;
+  return `<section class="card"><h1 style="margin-bottom:6px">Conta master</h1><p class="mut">Crie as contas, bloqueie, gere senha nova ou remova. Você não vê os dados financeiros de ninguém.</p>
+<form class="form" id="newU"><label>Nome<input id="nN" maxlength="60" autocomplete="off"></label><label>Login (e-mail ou usuário)<input id="nL" maxlength="80" autocomplete="off" autocapitalize="none"></label><button class="pri">Criar conta</button></form>
+<div id="pwOut"></div>
+<h2 style="margin-top:20px">Contas</h2>${S.users.length?`<div class="scroll"><table class="stack"><thead><tr><th>Nome</th><th>Login</th><th>Situação</th><th></th></tr></thead><tbody>${S.users.map(u=>`<tr><td data-l="Nome">${esc(u.name)}</td><td data-l="Login">${esc(u.login)}</td><td data-l="Situação"><span class="chip">${u.role==='master'?'Master':u.status==='ativo'?(u.mustChange?'Aguardando 1º acesso':'Ativo'):'Bloqueado'}</span></td><td data-l="">${u.role==='master'?'':`<button data-tog="${esc(u.id)}">${u.status==='ativo'?'Bloquear':'Reativar'}</button> <button data-rst="${esc(u.id)}">Nova senha</button> <button class="del" data-rm="${esc(u.id)}">Remover</button>`}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Carregando contas…</p>'}</section>`;
+}
+function vConta(){
+  return `<section class="card" style="max-width:560px"><h1 style="margin-bottom:6px">Minha conta</h1><p class="mut">${esc(S.user.name)} · login <b>${esc(S.user.login)}</b></p>
+<h3 style="margin:20px 0 10px">Trocar senha</h3><form id="pwF" class="rows"><label>Senha atual<input id="pC" type="password" autocomplete="current-password"></label><label>Nova senha (mínimo 8 caracteres)<input id="pN" type="password" minlength="8" autocomplete="new-password"></label><label>Repita a nova senha<input id="pN2" type="password" autocomplete="new-password"></label><button class="pri">Salvar nova senha</button><p class="err" id="pE"></p></form>
+<p style="margin-top:24px"><button id="logout">Sair da conta</button></p></section>`;
 }
 
 function route(){
   const h=location.hash.slice(1)||'painel';
-  const views=Object.assign({},VIEWS,S.owner?{admin:'Conta master'}:{});
+  const views=Object.assign({},VIEWS,S.user?.role==='master'?{admin:'Conta master'}:{});
   $('#tabs').innerHTML=Object.entries(views).map(([k,v])=>`<a href="#${k}"${ICONS[k]?'':' class="sec"'}${k===h?' aria-current="page"':''}>${ICONS[k]?`<span class="ti" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[k]}</svg></span><span class="sh">${esc(SHORT[k]||v)}</span>`:''}<span class="lg">${esc(v)}</span></a>`).join('');
-  $('#more').innerHTML=Object.entries(views).filter(([k])=>!ICONS[k]).map(([k,v])=>`<a href="#${k}"${k===h?' aria-current="page"':''}>${esc(k==='privacidade'?'Privacidade':v)}</a>`).join('');
+  $('#more').innerHTML=Object.entries(views).filter(([k])=>!ICONS[k]).map(([k,v])=>`<a href="#${k}"${k===h?' aria-current="page"':''}>${esc({privacidade:'Privacidade',conta:'Conta',admin:'Master'}[k]||v)}</a>`).join('');
   $('#fab').hidden=h!=='painel';if(h!=='painel')document.body.classList.remove('sheet');
-  const f={painel:vPainel,planilha:vPlanilha,orcamentos:vOrc,metas:vMetas,contas:vContas,privacidade:vPriv,admin:S.owner?vAdmin:null}[h];
+  const f={painel:vPainel,planilha:vPlanilha,orcamentos:vOrc,metas:vMetas,contas:vContas,privacidade:vPriv,conta:vConta,admin:S.user?.role==='master'?vAdmin:null}[h];
   const a=document.activeElement?.id,keep={};
   for(const el of $('#app').querySelectorAll('input[id],select[id]'))keep[el.id]=el.value;
   $('#app').innerHTML=f?f():`<div class="gate"><svg role="img" aria-label="Pinguim perdido"><use href="#logo"/></svg><h1>Página não encontrada</h1><p class="mut">Este pedaço de gelo não existe.</p><a class="btn" href="#painel">Voltar ao painel</a></div>`;
@@ -247,7 +266,7 @@ function route(){
   for(const[k,v]of Object.entries(keep)){const el=document.getElementById(k);if(el&&k!=='q'&&k!=='ft')el.value=v}
   if(keep.fT&&$('#fCat')){$('#fCat').innerHTML=catOpts(keep.fT);if(keep.fCat)$('#fCat').value=keep.fCat}
   bindTx();
-  if(!S.loaded&&f&&h!=='privacidade'&&h!=='admin')$('#app').insertAdjacentHTML('afterbegin','<p class="note small">Carregando seus dados…</p>');
+  if(!S.loaded&&f&&!['privacidade','admin','conta'].includes(h))$('#app').insertAdjacentHTML('afterbegin','<p class="note small">Carregando seus dados…</p>');
   if(S.loaded&&!S.items.length&&['painel','planilha'].includes(h))$('#app').insertAdjacentHTML('afterbegin','<div class="note"><b>Comece por aqui:</b> lance sua primeira receita ou despesa, ou <button class="link" id="demo">carregue um mês de exemplo</button> para ver o app funcionando (dá para excluir depois).</div>');
   if(a&&document.getElementById(a)){const el=document.getElementById(a);el.focus();if(el.setSelectionRange&&el.type!=='date'&&el.type!=='number')el.setSelectionRange(el.value.length,el.value.length)}
 }
@@ -269,55 +288,46 @@ document.addEventListener('click',async e=>{
   else if(b.id==='prevM'||b.id==='nextM'){S.month=shiftM(S.month,b.id==='prevM'?-1:1);route()}
   else if(d.del){const it=S.items.find(x=>x.id===d.del);ask('Excluir “'+(it?.desc||it?.name||it?.cat||'item')+'”?',()=>del(d.del))}
   else if(d.dep){const g=S.items.find(x=>x.id===d.dep),v=Number(String($('#dep-'+d.dep).value).replace(',','.'));if(!(v>0))return toast('Informe quanto guardar.');if(await save(g.id,'goal',{...g,saved:g.saved+v}))toast('Guardado!')}
-  else if(d.pay){const bl=S.items.find(x=>x.id===d.pay);const day=Math.min(bl.day,new Date(+S.month.slice(0,4),+S.month.slice(5),0).getDate());if(await save(null,'tx',{t:'out',desc:bl.desc,cat:bl.cat,v:bl.v,d:S.month+'-'+pad(day)})&&await save(bl.id,'bill',{...bl,paid:[...bl.paid,S.month]}))toast('Conta paga e lançada.')}
+  else if(d.pay){const bl=S.items.find(x=>x.id===d.pay);const day=Math.min(bl.day,new Date(+S.month.slice(0,4),+S.month.slice(5),0).getDate());if(await saveMany([[null,'tx',{t:'out',desc:bl.desc,cat:bl.cat,v:bl.v,d:S.month+'-'+pad(day)}],[bl.id,'bill',{...bl,paid:[...bl.paid,S.month]}]]))toast('Conta paga e lançada.')}
   else if(b.id==='csv'){const rows=txMonth(S.month).sort((a,b)=>a.d.localeCompare(b.d));const q=s=>'"'+String(s).replace(/"/g,'""')+'"';const csv=['Data;Tipo;Descrição;Categoria;Valor',...rows.map(x=>[x.d,x.t==='in'?'Receita':'Despesa',q(x.desc),q(x.cat),(x.t==='in'?x.v:-x.v).toFixed(2).replace('.',',')].join(';'))].join('\n');try{await navigator.clipboard.writeText(csv);toast('CSV copiado: cole no Excel ou Google Sheets.')}catch{toast('Não foi possível copiar.')}}
-  else if(b.id==='demo'){b.disabled=true;const m=S.month,D=n=>m+'-'+pad(n);const ex=[['in','Salário','Salário',6200,5],['in','Freelance','Freelance',850,18],['out','Aluguel','Moradia',1800,6],['out','Supermercado','Mercado',640,8],['out','Feira','Mercado',120,15],['out','Uber','Transporte',96,10],['out','Combustível','Transporte',250,12],['out','Jantar fora','Restaurantes',180,14],['out','Farmácia','Saúde',85,9],['out','Streaming','Assinaturas',55,3],['out','Cinema','Lazer',70,20],['out','Luz','Contas',210,11]];for(const[t,desc,cat,v,dd]of ex)await save(null,'tx',{t,desc,cat,v,d:D(dd)});await save(null,'bud',{cat:'Mercado',lim:900});await save(null,'bud',{cat:'Restaurantes',lim:150});await save(null,'goal',{name:'Reserva de emergência',target:15000,saved:4200,due:shiftM(m,12)+'-01'});await save(null,'bill',{desc:'Internet',v:120,day:15,cat:'Contas'});toast('Exemplo carregado.')}
-  else if(d.ok||d.tog||d.rej||d.rm)admin(d);
+  else if(b.id==='demo'){b.disabled=true;const m=S.month,D=n=>m+'-'+pad(n);const ex=[['in','Salário','Salário',6200,5],['in','Freelance','Freelance',850,18],['out','Aluguel','Moradia',1800,6],['out','Supermercado','Mercado',640,8],['out','Feira','Mercado',120,15],['out','Uber','Transporte',96,10],['out','Combustível','Transporte',250,12],['out','Jantar fora','Restaurantes',180,14],['out','Farmácia','Saúde',85,9],['out','Streaming','Assinaturas',55,3],['out','Cinema','Lazer',70,20],['out','Luz','Contas',210,11]];if(await saveMany([...ex.map(([t,desc,cat,v,dd])=>[null,'tx',{t,desc,cat,v,d:D(dd)}]),[null,'bud',{cat:'Mercado',lim:900}],[null,'bud',{cat:'Restaurantes',lim:150}],[null,'goal',{name:'Reserva de emergência',target:15000,saved:4200,due:shiftM(m,12)+'-01'}],[null,'bill',{desc:'Internet',v:120,day:15,cat:'Contas'}]]))toast('Exemplo carregado.');else b.disabled=false}
+  else if(d.tog||d.rst||d.rm)admin(d);
+  else if(b.id==='logout'){try{await api('POST','/api/auth',{action:'logout'})}catch{}location.hash='';location.reload()}
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;clearTimeout(route.t);route.t=setTimeout(route,250)}});
 document.addEventListener('change',e=>{if(e.target.id==='ft'){S.ft=e.target.value;route()}});
+const showTemp=(who,pw)=>{const o=$('#pwOut');if(!o)return;o.innerHTML=`<div class="note"><b>Senha provisória de ${esc(who)}:</b> <code style="font-size:18px">${esc(pw)}</code> <button id="cpPw">Copiar</button><br><span class="small">Mostrada só agora. A pessoa troca no primeiro acesso.</span></div>`;$('#cpPw').onclick=()=>navigator.clipboard.writeText(pw).then(()=>toast('Copiada.'),()=>toast('Não foi possível copiar.'))};
 async function admin(d){
   try{
-    if(d.ok){const r=S.reqs.find(x=>x.id===d.ok);await S.db.doc('members/'+d.ok).set({name:String(r?.name||'Usuário').slice(0,60),status:'ativo',at:Date.now()});toast('Acesso aprovado.')}
-    if(d.tog){const m=S.mems.find(x=>x.id===d.tog);await S.db.doc('members/'+d.tog).set({name:m.name,status:m.status==='ativo'?'bloqueado':'ativo',at:Date.now()})}
-    if(d.rej){await S.db.doc('requests/'+d.rej).delete();toast('Pedido recusado.')}
-    if(d.rm)ask('Remover este usuário? Os dados financeiros dele continuam privados e não são apagados.',async()=>{await S.db.doc('members/'+d.rm).delete();await S.db.doc('requests/'+d.rm).delete();toast('Usuário removido.')});
-  }catch{toast('Não foi possível concluir.')}
+    if(d.tog){S.users=(await api('POST','/api/admin',{action:'status',id:d.tog})).users;route()}
+    if(d.rst){const u=S.users.find(x=>x.id===d.rst);const r=await api('POST','/api/admin',{action:'reset',id:d.rst});S.users=r.users;route();showTemp(u.name,r.tempPassword)}
+    if(d.rm){const u=S.users.find(x=>x.id===d.rm);ask('Remover a conta de '+u.name+'? Todos os dados financeiros dela serão apagados.',async()=>{try{S.users=(await api('POST','/api/admin',{action:'delete',id:d.rm})).users;route();toast('Conta removida.')}catch(e){toast(String(e))}})}
+  }catch(e){toast(typeof e==='string'?e:'Não foi possível concluir.')}
 }
+document.addEventListener('submit',async e=>{
+  if(e.target.id==='newU'){e.preventDefault();const name=$('#nN').value;try{const r=await api('POST','/api/admin',{action:'create',name,login:$('#nL').value});S.users=r.users;route();showTemp(name.trim(),r.tempPassword);toast('Conta criada.')}catch(x){toast(String(x))}}
+  if(e.target.id==='pwF'){e.preventDefault();const E=$('#pE');if($('#pN').value!==$('#pN2').value)return E.textContent='As senhas não conferem.';if($('#pN').value.length<8)return E.textContent='Use pelo menos 8 caracteres.';try{S.user=(await api('POST','/api/auth',{action:'password',current:$('#pC').value,next:$('#pN').value})).user;toast('Senha alterada.');if(!started)startApp();else{location.hash='painel';route()}}catch(x){E.textContent=String(x)}}
+});
 
 function gate(html){$('#tabs').hidden=true;$('#more').innerHTML='';$('#fab').hidden=true;$('#monthNav').hidden=true;$('#app').innerHTML=`<div class="gate"><svg role="img" aria-label="Logo Pinguim Finanças"><use href="#logo"/></svg>${html}</div>`}
-function startApp(){
-  if(col)return;
+function showLogin(msg){
+  gate(`<h1>Entrar</h1><p class="mut">Controle gastos, orçamentos, metas e contas fixas. Seus dados são só seus.</p><form id="loginF" class="rows" style="text-align:left;max-width:380px;margin:0 auto"><label>Login (e-mail ou usuário)<input id="lL" autocomplete="username" autocapitalize="none" required></label><label>Senha<input id="lP" type="password" autocomplete="current-password" required></label><button class="pri">Entrar</button><p class="err" id="lE">${esc(msg||'')}</p></form><p class="small mut">Não tem conta? Peça para o administrador criar uma para você.</p><p class="small"><a href="#privacidade" id="pv">Privacidade e termos</a></p>`);
+  $('#pv').onclick=e=>{e.preventDefault();$('#app').innerHTML=vPriv()+'<p><button id="back">Voltar</button></p>';$('#back').onclick=()=>showLogin()};
+  $('#loginF').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;$('#lE').textContent='';try{S.user=(await api('POST','/api/auth',{action:'login',login:$('#lL').value,password:$('#lP').value})).user;afterLogin()}catch(x){$('#lE').textContent=String(x);btn.disabled=false}};
+  $('#lL').focus();
+}
+function afterLogin(){
+  if(S.user.mustChange){gate(`<h1>Crie sua senha</h1><p class="mut">Olá, ${esc(S.user.name)}! Troque a senha provisória por uma só sua.</p>`);$('#app').querySelector('.gate').insertAdjacentHTML('beforeend',vConta().replace(/<p style="margin-top:24px">.*?<\/p>/,''));return}
+  startApp();
+}
+async function startApp(){
   $('#tabs').hidden=false;
-  col=S.db.collection('data/users/'+S.uid);
-  const tm=setTimeout(()=>{if(!S.loaded)toast('Seus dados ainda não chegaram; verifique a conexão.')},10000);
-  col.onSnapshot(sn=>{S.items=sn.docs.map(x=>({id:x.id,...x.data()}));if(!sn.metadata.fromCache){S.loaded=true;clearTimeout(tm)}route()},()=>{clearTimeout(tm);S.loaded=true;toast('Conexão com o banco perdida. Recarregue a página.')});
-  if(S.owner){
-    S.db.collection('requests').onSnapshot(sn=>{S.reqs=sn.docs.map(x=>({id:x.id,...x.data()}));if(location.hash==='#admin')route()},()=>{});
-    S.db.collection('members').onSnapshot(sn=>{S.mems=sn.docs.map(x=>({id:x.id,...x.data()}));if(location.hash==='#admin')route()},()=>{});
-  }
-  addEventListener('hashchange',route);
-  const fig=new ResizeObserver(()=>drawChart());fig.observe(document.body);
+  if(!started){started=true;addEventListener('hashchange',route);const fig=new ResizeObserver(()=>drawChart());fig.observe(document.body)}
+  S.loaded=false;route();
+  try{S.items=(await api('GET','/api/data')).items;S.loaded=true;route()}catch(e){S.loaded=true;toast(typeof e==='string'?e:'Não foi possível carregar seus dados.')}
+  if(S.user.role==='master')api('GET','/api/admin').then(r=>{S.users=r.users;if(location.hash==='#admin')route()},()=>{});
 }
-async function boot(){
-  const user=await claude.use('user');S.db=await claude.use('db');
-  S.uid=user?await user.id():null;S.owner=user?(await user.isOwner())??false:false;
-  if(!S.db||!S.uid)return gate('<h1>Entre para continuar</h1><p class="mut">Faça login na sua conta Claude e abra este link de novo. Seus dados ficam guardados na sua área privada.</p>');
-  if(S.owner)return startApp();
-  S.db.doc('members/'+S.uid).onSnapshot(sn=>{
-    const m=sn.exists?sn.data():null;
-    if(m&&m.status==='ativo')return startApp();
-    if(col)return location.reload();
-    if(m)return gate('<h1>Acesso bloqueado</h1><p class="mut">O administrador suspendeu seu acesso. Fale com ele para reativar.</p>');
-    S.db.doc('requests/'+S.uid).get().then(r=>{
-      if(r.exists)return gate(`<h1>Pedido enviado</h1><p class="mut">Assim que a conta master aprovar, o app abre sozinho aqui.</p>`);
-      gate(`<h1>Bem-vindo ao Pinguim Finanças</h1><p class="mut">Controle gastos, orçamentos, metas e contas fixas. Seus dados são só seus. Peça acesso à conta master:</p><form id="reqF" class="form" style="grid-template-columns:minmax(0,1fr) auto"><label style="text-align:left">Seu nome<input id="rN" maxlength="60" autocomplete="name" required></label><button class="pri">Pedir acesso</button></form><p class="err" id="rE"></p><p class="small"><a href="#privacidade" id="pv">Privacidade e termos</a></p>`);
-      $('#pv').onclick=e=>{e.preventDefault();$('#app').innerHTML=vPriv()+'<p><button id="back">Voltar</button></p>';$('#back').onclick=()=>location.reload()};
-      $('#reqF').onsubmit=async e=>{e.preventDefault();const n=$('#rN').value.trim().slice(0,60);if(n.length<2)return $('#rE').textContent='Digite seu nome.';try{await S.db.doc('requests/'+S.uid).set({name:n,at:Date.now()});gate('<h1>Pedido enviado</h1><p class="mut">Assim que a conta master aprovar, o app abre sozinho aqui.</p>')}catch{$('#rE').textContent='Seu link não permite enviar pedidos. Peça para ser adicionado como Colaborador.'}};
-    });
-  },()=>gate('<h1>Sem conexão</h1><p class="mut">Não foi possível falar com o banco. Recarregue a página.</p>'));
-}
-if(window.claude?.use)boot();else gate('<h1>Abra pelo Claude</h1><p class="mut">Este app funciona dentro do Claude, onde ficam o login e o banco de dados.</p>');
+fetch('/api/auth',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(j=>{if(j?.user){S.user=j.user;afterLogin()}else showLogin()},()=>gate('<h1>Sem conexão</h1><p class="mut">Não foi possível falar com o servidor. Recarregue a página.</p>'));
 }
 </script>
 </body>
