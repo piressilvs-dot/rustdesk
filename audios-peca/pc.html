@@ -1,0 +1,59 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+<title>Tocador da peça (PC)</title><style>
+body{font-family:sans-serif;background:#111;color:#fff;text-align:center;padding-top:10vh}
+#ativar{font-size:32px;padding:30px 50px;border-radius:14px;border:0;background:#1a9c3e;color:#fff;cursor:pointer}
+#status{font-size:30px;margin-top:30px} #info{color:#aaa;margin-top:20px}
+label{display:inline-block;margin-top:40px;padding:14px 24px;border-radius:10px;background:#444;cursor:pointer;font-size:18px}
+</style></head><body>
+<button id="ativar">▶ Ativar som</button>
+<div id="status">Clique em "Ativar som" para começar.</div>
+<div id="info"></div>
+<label>＋ Adicionar áudios<input type="file" accept="audio/*" multiple hidden id="arquivo"></label>
+<script>
+function ligarEnvio(input, status){
+  input.onchange = async ()=>{
+    const arquivos = [...input.files]; input.value = '';
+    for(const [i,f] of arquivos.entries()){
+      status(`Enviando ${i+1} de ${arquivos.length}: ${f.name}...`);
+      const r = await fetch('/enviar?nome='+encodeURIComponent(f.name), {method:'POST', body:f}).catch(()=>null);
+      if(!r || !r.ok){ alert('Não consegui enviar ' + f.name + (r && r.status===400 ? ' (tipo de arquivo não aceito)' : '')); }
+    }
+    status('');
+  };
+}
+const status = document.getElementById('status'), info = document.getElementById('info');
+const players = {};
+let atual = null, seq = null, enviando = '';
+
+function player(nome){
+  if(!players[nome]){ players[nome] = new Audio('/audio/'+encodeURIComponent(nome)); players[nome].preload = 'auto'; }
+  return players[nome];
+}
+function parar(){ if(atual){ atual.pause(); atual.currentTime = 0; atual = null; } }
+
+async function ouvir(){
+  try{
+    const e = await (await fetch('/estado?pc=1')).json();
+    e.audios.forEach(player);  // carrega antes, para tocar sem atraso
+    if(seq !== null && e.seq !== seq){
+      if(e.acao === 'pausar'){ if(atual){ atual.pause(); status.textContent = '⏸ Pausado: ' + e.nome; } }
+      else if(e.acao === 'continuar'){ if(atual){ atual.play(); status.textContent = '🔊 ' + e.nome; } }
+      else { parar();
+      if(e.acao === 'tocar'){
+        atual = player(e.nome); atual.play();
+        status.textContent = '🔊 ' + e.nome;
+        const este = atual; este.onended = ()=>{ if(atual===este) status.textContent = 'Terminou: ' + e.nome; };
+      } else status.textContent = 'Parado'; }
+    }
+    seq = e.seq;
+    info.textContent = enviando || `● Conectado — ${e.audios.length} áudio(s) disponíveis`;
+  }catch(_){ info.textContent = '○ Sem conexão com o programa (a janela do PowerShell está aberta?)'; }
+  setTimeout(ouvir, 200);
+}
+document.getElementById('ativar').onclick = function(){
+  this.remove();  // o navegador só deixa tocar som depois de um clique na página
+  status.textContent = 'Pronto. Aguardando o celular...';
+  ouvir();
+};
+ligarEnvio(document.getElementById('arquivo'), t=>{ enviando = t; });
+</script></body></html>

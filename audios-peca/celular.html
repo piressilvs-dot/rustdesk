@@ -1,0 +1,68 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Player da peça</title><style>
+body{margin:0;font-family:sans-serif;background:#111;color:#fff;padding:10px}
+#aviso{padding:10px;text-align:center;border-radius:8px;margin-bottom:10px;background:#333;font-size:18px}
+#aviso.erro{background:#b00}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button,label{font-size:20px;padding:22px 8px;border:0;border-radius:12px;background:#2a5bd7;color:#fff;display:block;text-align:center}
+button.tocando{background:#1a9c3e}
+#controles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+#controles button{font-size:24px}
+#parar{background:#c0392b}
+#pausar{background:#d68910}
+button.pausado{background:#7d6608}
+label{margin-top:30px;background:#444;font-size:17px}
+#vazio{color:#aaa;text-align:center;padding:30px}
+</style></head><body>
+<div id="aviso">Conectando...</div>
+<div class="grade" id="grade"></div>
+<div id="vazio" hidden>Nenhum áudio ainda. Toque em "Adicionar áudios".</div>
+<div id="controles"><button id="pausar">⏸ PAUSAR</button><button id="parar">■ PARAR</button></div>
+<label>＋ Adicionar áudios<input type="file" accept="audio/*" multiple hidden id="arquivo"></label>
+<script>
+function ligarEnvio(input, status){
+  input.onchange = async ()=>{
+    const arquivos = [...input.files]; input.value = '';
+    for(const [i,f] of arquivos.entries()){
+      status(`Enviando ${i+1} de ${arquivos.length}: ${f.name}...`);
+      const r = await fetch('/enviar?nome='+encodeURIComponent(f.name), {method:'POST', body:f}).catch(()=>null);
+      if(!r || !r.ok){ alert('Não consegui enviar ' + f.name + (r && r.status===400 ? ' (tipo de arquivo não aceito)' : '')); }
+    }
+    status('');
+  };
+}
+const grade = document.getElementById('grade'), aviso = document.getElementById('aviso');
+let listaAtual = '', enviando = '';
+
+function desenhar(e){
+  if(JSON.stringify(e.audios) !== listaAtual){
+    listaAtual = JSON.stringify(e.audios);
+    grade.innerHTML = '';
+    e.audios.forEach((nome,i)=>{
+      const b = document.createElement('button');
+      b.textContent = (i+1) + '. ' + nome.replace(/\.[^.]+$/,'');
+      b.dataset.nome = nome;
+      b.onclick = ()=>fetch('/tocar?nome='+encodeURIComponent(nome)).then(r=>r.json()).then(desenhar);
+      grade.appendChild(b);
+    });
+    document.getElementById('vazio').hidden = e.audios.length > 0;
+  }
+  grade.querySelectorAll('button').forEach(b=>{ b.classList.toggle('tocando', e.acao!=='parar' && b.dataset.nome===e.nome); b.classList.toggle('pausado', e.acao==='pausar' && b.dataset.nome===e.nome); });
+  pausar.textContent = e.acao==='pausar' ? '▶ CONTINUAR' : '⏸ PAUSAR';
+  pausar.dataset.acao = e.acao==='pausar' ? 'continuar' : 'pausar';
+  if(enviando){ aviso.textContent = enviando; aviso.className=''; }
+  else if(!e.pc){ aviso.textContent = '⚠ Computador não está ouvindo! Abra a página /pc nele.'; aviso.className='erro'; }
+  else { aviso.textContent = e.acao==='pausar' ? '⏸ Pausado: ' + e.nome : e.acao==='parar' ? '● PC conectado' : '🔊 ' + e.nome; aviso.className=''; }
+}
+
+async function atualizar(){
+  try{ desenhar(await (await fetch('/estado')).json()); }
+  catch(_){ aviso.textContent='⚠ Sem conexão com o computador'; aviso.className='erro'; }
+}
+const pausar = document.getElementById('pausar');
+pausar.onclick = ()=>fetch('/'+(pausar.dataset.acao||'pausar')).then(r=>r.json()).then(desenhar);
+document.getElementById('parar').onclick = ()=>fetch('/parar').then(r=>r.json()).then(desenhar);
+ligarEnvio(document.getElementById('arquivo'), t=>{ enviando = t; atualizar(); });
+atualizar(); setInterval(atualizar, 1000);
+</script></body></html>
