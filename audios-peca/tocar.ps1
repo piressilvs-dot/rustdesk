@@ -36,6 +36,9 @@ function IpLocal {
 }
 
 $seq = 0; $acao = 'parar'; $tocando = ''; $ultimoPc = [datetime]::MinValue
+$ArqVolumes = Join-Path $Pasta 'volumes.json'  # guarda os faders entre um uso e outro
+$volumes = @{}
+if (Test-Path $ArqVolumes) { (Get-Content -Raw -Encoding UTF8 $ArqVolumes | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $volumes[$_.Name] = [int]$_.Value } }
 
 $servidor = New-Object Net.HttpListener
 $servidor.Prefixes.Add("http://+:$Porta/")
@@ -63,7 +66,7 @@ while ($servidor.IsListening) {
             $arquivo = if ($caminho -eq '/pc') { 'pc.html' } else { 'celular.html' }
             Responder $res ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $arquivo))) 'text/html; charset=utf-8'
         }
-        elseif ('/tocar', '/parar', '/pausar', '/continuar', '/estado' -contains $caminho) {
+        elseif ('/tocar', '/parar', '/pausar', '/continuar', '/volume', '/estado' -contains $caminho) {
             if ($caminho -eq '/tocar') {
                 if ($audios -notcontains $nome) { Responder $res (Texto '{}') -codigo 404; continue }
                 $seq++; $acao = 'tocar'; $tocando = $nome
@@ -71,9 +74,13 @@ while ($servidor.IsListening) {
             elseif ($caminho -eq '/parar') { $seq++; $acao = 'parar'; $tocando = '' }
             elseif ($caminho -eq '/pausar' -and $acao -ne 'parar' -and $acao -ne 'pausar') { $seq++; $acao = 'pausar' }
             elseif ($caminho -eq '/continuar' -and $acao -eq 'pausar') { $seq++; $acao = 'continuar' }
+            elseif ($caminho -eq '/volume' -and $audios -contains $nome) {
+                $volumes[$nome] = [Math]::Max(0, [Math]::Min(100, [int]$req.QueryString['v']))
+                ConvertTo-Json -Compress -InputObject $volumes | Set-Content -Encoding UTF8 $ArqVolumes
+            }
             if ($req.QueryString['pc']) { $ultimoPc = Get-Date }
             $pcOn = ((Get-Date) - $ultimoPc).TotalSeconds -lt 3
-            $json = ConvertTo-Json -Compress -InputObject @{ seq = $seq; acao = $acao; nome = $tocando; audios = [object[]]$audios; pc = $pcOn }
+            $json = ConvertTo-Json -Compress -InputObject @{ seq = $seq; acao = $acao; nome = $tocando; audios = [object[]]$audios; volumes = $volumes; pc = $pcOn }
             Responder $res (Texto $json)
         }
         elseif ($caminho.StartsWith('/audio/')) {

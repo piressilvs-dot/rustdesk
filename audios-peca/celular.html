@@ -4,9 +4,14 @@
 body{margin:0;font-family:sans-serif;background:#111;color:#fff;padding:10px}
 #aviso{padding:10px;text-align:center;border-radius:8px;margin-bottom:10px;background:#333;font-size:18px}
 #aviso.erro{background:#b00}
-.grade{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grade{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 button{font-size:20px;padding:22px 8px;border:0;border-radius:12px;background:#2a5bd7;color:#fff;display:block;text-align:center}
 button.tocando{background:#1a9c3e}
+.audio{background:#222;border-radius:12px;padding-bottom:6px}
+.audio button{width:100%}
+.fader{display:flex;align-items:center;gap:6px;padding:8px 8px 0}
+.fader input{flex:1;min-width:0;height:30px;accent-color:#1a9c3e}
+.fader span{width:44px;text-align:right;font-size:15px;color:#ccc}
 #controles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 #controles button{font-size:24px}
 #parar{background:#c0392b}
@@ -20,7 +25,19 @@ button.pausado{background:#7d6608}
 <div id="controles"><button id="pausar">⏸ PAUSAR</button><button id="parar">■ PARAR</button></div>
 <script>
 const grade = document.getElementById('grade'), aviso = document.getElementById('aviso');
-let listaAtual = '';
+let listaAtual = '', mexeuEm = 0, filaVol = {}, enviandoVol = false;
+
+// manda só o valor mais recente de cada fader, um pedido por vez
+async function enviarVolume(nome, v){
+  filaVol[nome] = v;
+  if(enviandoVol) return;
+  enviandoVol = true;
+  while(Object.keys(filaVol).length){
+    const [n, x] = Object.entries(filaVol)[0]; delete filaVol[n];
+    await fetch('/volume?nome='+encodeURIComponent(n)+'&v='+x).catch(()=>{});
+  }
+  enviandoVol = false;
+}
 
 function desenhar(e){
   if(JSON.stringify(e.audios) !== listaAtual){
@@ -31,10 +48,18 @@ function desenhar(e){
       b.textContent = (i+1) + '. ' + nome.replace(/\.[^.]+$/,'');
       b.dataset.nome = nome;
       b.onclick = ()=>fetch('/tocar?nome='+encodeURIComponent(nome)).then(r=>r.json()).then(desenhar);
-      grade.appendChild(b);
+      const caixa = document.createElement('div'); caixa.className = 'audio';
+      const fader = document.createElement('div'); fader.className = 'fader';
+      fader.innerHTML = '🔈<input type="range" min="0" max="100" step="1"><span></span>';
+      const r = fader.querySelector('input'), rot = fader.querySelector('span');
+      r.dataset.nome = nome; r.setAttribute('aria-label', 'Volume de ' + nome);
+      r.oninput = ()=>{ mexeuEm = Date.now(); rot.textContent = r.value + '%'; enviarVolume(nome, r.value); };
+      caixa.append(b, fader); grade.appendChild(caixa);
     });
     document.getElementById('vazio').hidden = e.audios.length > 0;
   }
+  if(Date.now() - mexeuEm > 2000)  // não briga com o dedo enquanto o fader está sendo mexido
+    grade.querySelectorAll('input').forEach(r=>{ r.value = e.volumes[r.dataset.nome] ?? 100; r.nextElementSibling.textContent = r.value + '%'; });
   grade.querySelectorAll('button').forEach(b=>{ b.classList.toggle('tocando', e.acao!=='parar' && b.dataset.nome===e.nome); b.classList.toggle('pausado', e.acao==='pausar' && b.dataset.nome===e.nome); });
   pausar.textContent = e.acao==='pausar' ? '▶ CONTINUAR' : '⏸ PAUSAR';
   pausar.dataset.acao = e.acao==='pausar' ? 'continuar' : 'pausar';

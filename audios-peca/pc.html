@@ -34,7 +34,7 @@ function parar(){ if(atual){ atual.pause(); atual.currentTime = 0; atual = null;
 async function ouvir(){
   try{
     const e = await (await fetch('/estado?pc=1')).json();
-    e.audios.forEach(player);  // carrega antes, para tocar sem atraso
+    e.audios.forEach(n=>{ player(n).volume = (e.volumes[n] ?? 100) / 100; });  // carrega antes, para tocar sem atraso
     if(seq !== null && e.seq !== seq){
       if(e.acao === 'pausar'){ if(atual){ atual.pause(); status.textContent = '⏸ Pausado: ' + e.nome; } }
       else if(e.acao === 'continuar'){ if(atual){ atual.play(); status.textContent = '🔊 ' + e.nome; } }
